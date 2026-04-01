@@ -1,0 +1,117 @@
+name: Tourism MLOps Pipeline
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+
+  register-dataset:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.9'
+
+      - name: Install Dependencies
+        run: pip install huggingface_hub pandas
+
+      - name: Upload Raw Dataset to Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python -c "
+          from huggingface_hub import login, HfApi
+          import os
+          login(token=os.getenv('HF_TOKEN'))
+          api = HfApi()
+          api.upload_file(
+              path_or_fileobj='tourism_project/data/tourism.csv',
+              path_in_repo='tourism.csv',
+              repo_id='saurabhsingh2026RS/tourism-data',
+              repo_type='dataset'
+          )
+          print('Raw dataset uploaded to Hugging Face')
+          "
+
+  data-prep:
+    needs: register-dataset
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.9'
+
+      - name: Install Dependencies
+        run: pip install huggingface_hub pandas scikit-learn
+
+      - name: Run Data Preparation
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python tourism_project/model_building/data_prep.py
+
+  model-training:
+    needs: data-prep
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.9'
+
+      - name: Install Dependencies
+        run: pip install huggingface_hub pandas scikit-learn joblib numpy
+
+      - name: Train and Register Model
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python tourism_project/model_building/train.py
+
+  deploy:
+    needs: model-training
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.9'
+
+      - name: Install Dependencies
+        run: pip install huggingface_hub
+
+      - name: Push Deployment Files to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python -c "
+          from huggingface_hub import login, HfApi
+          import os
+          login(token=os.getenv('HF_TOKEN'))
+          api = HfApi()
+          files = {
+              'tourism_project/deployment/app.py': 'app.py',
+              'tourism_project/deployment/Dockerfile': 'Dockerfile',
+              'tourism_project/deployment/requirements.txt': 'requirements.txt'
+          }
+          for local, remote in files.items():
+              api.upload_file(
+                  path_or_fileobj=local,
+                  path_in_repo=remote,
+                  repo_id='saurabhsingh2026RS/wellness-package-predictor',
+                  repo_type='space'
+              )
+              print(f'Uploaded {remote} to Hugging Face Space')
+          "
